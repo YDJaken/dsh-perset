@@ -1,6 +1,6 @@
 # standard-deferred 预设
 
-`standard-deferred` 在 DSH 内置 `standard` 预设之上叠加了一个 `first-turn-minimal` 钩子：一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），模型可见的工具被裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search` + `todo_write` + 后台作业控制，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
+`standard-deferred` 在 DSH 内置 `standard` 预设之上叠加了一个 `first-turn-minimal` 钩子：一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），模型可见的工具被裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search` + `todo_write`（共 12 个），并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。全新会话首轮不存在后台任务，因此 `job_output` / `job_kill` 不在首轮清单中。
 
 从第二轮开始注入完整工具（subagent、workflow、ralph、skill、goal、plan mode，以及重型文件工具）。
 
@@ -13,14 +13,15 @@
 - **shell**（bash 或 pwsh，按平台自动启用）
 - **filesystem**（fs + fs-search）
 - **背景作业**（jobs）
+- **scheduled reminders**（tool-schedule：schedule_create / delete / list / update，委托子代理中默认拒绝）
 - **skills**（skill-filesystem + tool-skill）
-- **goals**（tool-goal）
+- **goals**（command-goal + tool-goal）
 - **plan mode**（在孤立 realm 中挂 planMode 服务）
 - **compaction**（compaction-basic + command-compact + tool-result-pruner，在孤立 realm 中挂 `compaction` 与 `toolResultPruner` 服务）
 - **delegation**（subagent-control、subagent-list-agents、subagent spawn/fork、codex/claude-code 行默认禁用）
 - **workflow**（workflow-ptc + tool-workflow）
-- **ralph**（tool-ralph，continuable 模式，每轮 64 回合）
-- **剩余模型可见**：tool-ask-user / tool-todo / tool-web（`fetch: false`，仅启用 web_search）
+- **ralph**（tool-ralph，continuable 模式，每轮 64 回合；内置 standard 已默认禁用，本预设保持启用）
+- **剩余模型可见**：tool-ask-user / tool-todo / tool-web（`fetch: true`）/ present / time-context
 
 ## 一次性配置
 

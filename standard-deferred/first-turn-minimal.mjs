@@ -62,7 +62,7 @@ function buildNoticeSection(keptTools) {
     "the small set below for THIS step only. From your next step or turn on,",
     "the full catalog is restored automatically and these tools come back:",
     "subagent / subagent_fork / workflow / ralph / list_agents /",
-    "skill / goal / plan mode, plus the heavy file tools.",
+    "schedule / skill / goal / plan mode, plus the heavy file tools.",
     "",
     "Tools available this turn:",
     list,

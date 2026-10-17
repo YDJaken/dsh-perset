@@ -1,8 +1,8 @@
 {
   "name": "@local/dsh-standard-deferred",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Standard preset with first-turn-minimal tool trim: on a brand-new session, the first assembly sees only shell + read/write/edit/glob/grep + ask_user + web_search + todo + jobs; the full catalog arrives on the next step. Bundle-patch format for DeepSeek Harness.",
+  "description": "Standard preset with first-turn-minimal tool trim: on a brand-new session, the first assembly sees only shell + read/write/edit/glob/grep + ask_user + web_search + todo + jobs; the full catalog arrives on the next step. Migrated from the legacy ~/.dsh/.agent-presets/standard-deferred directory.",
   "type": "module",
   "dsh": {
     "bundle": {
