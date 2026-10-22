@@ -11,6 +11,11 @@
 # joined to this preset. From the second step onward the full catalog is
 # restored automatically. See first-turn-minimal.mjs for the gate.
 #
+# The composition rows track the shipped `standard` preset
+# (packages/bundle/web-app/presets/standard.patch.yml): the plan-mode wording,
+# the subagent model-selection switch, and the `present` / plugin rows follow
+# it. `tool-web` keeps `fetch: false`, which the shipped preset enables.
+#
 # `first-turn-minimal` lives at this bundle's TOP-LEVEL `insert:` list, NOT
 # inside the preset's `config.plugins[]`. Reason: dsh-app-boot's
 # `anchorInsertedPluginNames` only walks top-level rows when rewriting
@@ -140,7 +145,7 @@
                 name: '@deepseek-ai/dsh-plan-mode'
                 config:
                   section: |
-                    You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
 
                     Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
 
@@ -199,24 +204,13 @@
                 config:
                   provider: spawn
                   toolName: subagent
-                  toolFilter:
-                    deny:
-                      - schedule_create
-                      - schedule_delete
-                      - schedule_list
-                      - schedule_update
+                  modelSelectionSettings: true
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
                   provider: fork
                   toolName: subagent_fork
-                  toolFilter:
-                    deny:
-                      - schedule_create
-                      - schedule_delete
-                      - schedule_list
-                      - schedule_update
 
               # Off by default: production dsh does not install these
               # optional providers. Install the matching Bundle in this
@@ -264,5 +258,21 @@
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:
+              # `fetch: false` keeps only `web_search`; the shipped `standard`
+              # preset enables fetching as well.
               fetch: false
               searchTimeoutMs: 60000
+
+          # ── deliverables and dormant rows ─────────────────────────────────
+          # `present` delivers files to the user. The plugin rows stay dormant
+          # until their bundles are installed in this profile.
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: true
+
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true

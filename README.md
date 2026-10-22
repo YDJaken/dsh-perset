@@ -77,6 +77,7 @@ plugin_manager
 ```
 .
 ├── README.md                      # 本文件
+├── sync.ps1                       # 把源码同步到 $DSH_HOME/bundles 并触发 profile 重载
 ├── dream-rsi/
 │   ├── package.json                # bundle 清单
 │   ├── cordis.patch.yml            # @deepseek-ai/dsh-agent-preset 行 + preset 组成
@@ -106,6 +107,20 @@ plugin_manager
    - `disabled: !!js ...` 之类的 JS 表达式抛错；
    - 工具组（`cordis:group`）的 `isolate` 漏声明，导致 service 被发布到 root realm 触发 `leakedServices` 检查；
    - 相对路径 `./xxx.mjs` 没被锚定到 patch 文件目录（参见 [上一节](#为什么-first-turn-minimal-在顶层-insert-而不是-preset-内)）。
+
+## 源码与已安装副本
+
+本仓库是**源码**；DSH 实际加载的是**已安装副本** `$DSH_HOME/bundles/<preset>/`（profile 的 `node_modules/@local/*` 链接指向那里）。两者必须保持一致：
+
+- 只改本仓库，运行中的 DSH 不会有任何变化——安装副本没变。
+- 改完本仓库后运行 `sync.ps1`，它把 `package.json` / `cordis.patch.yml` / `*.mjs` 复制到安装副本，并改写 profile patch 里的 `# bundle-sync:` 标记行。
+- 改写标记行是必要的：DSH 的 HMR 只监听 profile 的 `cordis.patch.yml` 和 `package.json`，bundle 目录里的 patch 文件本身不在监听范围；由 profile patch 触发的那次刷新才会重新读取包括 bundle 在内的所有 patch 层。
+- 刷新后**新建**的会话用新组合；已存在的会话保留其原预设版本，不会被改写。
+
+```powershell
+.\sync.ps1                      # 默认 $env:USERPROFILE\.dsh 的 web profile
+.\sync.ps1 -Profile web -DshHome 'C:\Users\you\.dsh'
+```
 
 ## 配置 `dream-rsi`
 
