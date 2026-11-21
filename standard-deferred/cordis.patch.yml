@@ -50,20 +50,100 @@
       name: './first-turn-minimal.mjs'
       inject: ['agentPresets']
       config:
+        # First-turn keep-set. Trimmed 2026-11-21 (13 → 8 names): dropped
+        # `bash` (redundant where pwsh exists; each platform still keeps one
+        # shell), `read_image`, `todo_write`, `job_output`, `job_kill` —
+        # none of them is usable on a fresh session's first step (no jobs
+        # exist yet, images are not needed to inspect a workspace, and todo
+        # tracking starts with execution). `web_search` stays per user's
+        # request: primary-source lookup belongs in the deepening analysis.
         minimalTools:
           - ask_user_question
           - pwsh
           - bash
           - read
-          - read_image
           - write
           - edit
           - glob
           - grep
           - web_search
-          - todo_write
-          - job_output
-          - job_kill
+
+    # ── scheduled workspace maintenance ───────────────────────────────────
+    # Top-level for the same reason as `first-turn-minimal`: the relative path
+    # is anchored next to this patch file. The hook filters on
+    # `agentPresets.composedPreset(...) === 'standard-deferred'`, so it stays
+    # scoped to this preset's agents even though the row itself is host scope.
+    #
+    # Cadence is counted in session turns, not model steps: the pre-step
+    # payload's turn number is the session's durable turn counter, so the
+    # schedule survives restarts and resumes where it left off.
+    #
+    # The plugin never edits the workspace. It injects one brief that tells the
+    # model to consolidate reusable experience into the memory file and to
+    # archive or delete the disposable remainder; the model performs every
+    # mutation with its own tools, so the sandbox and approval gates still
+    # apply to each one.
+    - id: workspace-maintenance-standard-deferred
+      name: './workspace-maintenance.mjs'
+      inject: ['agentPresets']
+      config:
+        presetId: standard-deferred
+        everyNTurns: 12
+        # The knowledge file lives beside the workspace's own instruction file
+        # and is read back at the start of every later session.
+        memoryFile: memory.md
+        agentMdFile: AGENTS.md
+        # Where the model moves anything it judges still worth keeping.
+        archiveDir: .dsh-archive
+        # Never touched by a maintenance pass: version control and installed
+        # dependencies. The memory file and the archive directory are
+        # protected by the plugin itself.
+        protectedPaths:
+          - .git
+          - node_modules
+        init: |
+          【工作区初始化：写下这个工作区的规则】
+
+          这是本预设的会话初始化步骤，不是用户交来的新任务。不要为此走任务确认流程，也不要停下来向用户提问；写完直接继续用户交办的事。
+
+          在动手做用户的事之前，先把这个工作区摸清楚，把规则写下来，让以后的会话不必重新摸索。
+
+          写入位置：{{agentmd}}
+
+          写什么：
+          - 你在这个工作区里实际验证过的事实：怎么构建、怎么测试、怎么跑起来、目录和文件各自负责什么。
+          - 踩过的坑和原因，以及下次该怎么绕开。
+          - 这个工作区特有的约定与禁区：哪些路径不要动、哪些文件是生成物、哪些改动必须成套做。
+          - 不要写通用编程常识，也不要写与这个工作区无关的通用建议。
+
+          怎么写：
+          - 用祈使句写规则，一条一行，每条都能独立照做。
+          - 如果 {{agentmd}} 已经存在，先读它：保留已有条目，只补充或修正，不要删除已经写下的规则。
+          - 规则要短而准。写你确证的，不要写猜测。
+        brief: |
+          【工作区例行维护】
+
+          这是本预设每 {{every}} 轮自动触发一次的例行维护，不是用户交来的新任务。不要为此再走任务确认流程，也不要停下来向用户提问；把它当作当前任务里的一件小事顺手做完，然后继续当前任务。
+
+          一、把可复用的经验沉淀到 {{memory}}
+
+          先读现有内容再改写，不要盲目覆盖。只写"下次还用得上"的东西：已经验证有效的做法、踩过的坑和原因、关键的环境或接口事实、当前任务留下的可复用结论。不要写进度汇报、流水账、临时猜测，或随时能重新查到的信息。
+          重写整个文件而不是无限追加：保留仍然成立的结论，删掉已被推翻或过时的说法，把重复的条目合并成简洁条目。
+
+          二、清理工作区的其余产物
+
+          逐项判断去留：确定再也不会用到的直接删除；还可能有参考价值的移到 {{archive}}（目录不存在就创建，保留原有的相对目录结构以便回溯）。
+          只处理你自己在本次会话中产生的中间文件、临时脚本、重复的实验副本和过期输出。不要删除或归档项目已有的源码、配置、依赖目录，也不要动本轮任务正在产出的成果和任何尚未提交的工作。
+          以下路径不要动：
+          {{protected}}
+
+          三、顺手修正规则
+
+          如果这次发现了 {{agentmd}} 里已经不成立或写错的规则，就改掉相关的那几条（只改相关的，不要重写整个文件）；没有发现就不用动它。
+
+          四、汇报
+
+          用一两句话说明这次沉淀了什么、归档或删除了什么，然后继续你原本的任务。
 
     # ── the preset declaration ───────────────────────────────────────────
     - id: preset-standard-deferred
@@ -81,8 +161,24 @@
             config:
               # No suffix: `{{cwd}}` is not a prompt variable (only provider and model
               # are), and the required cwd runtime context already reports the directory.
-              prefix: >-
+              # The confirmation gate below is this preset's standing rule for
+              # substantive tasks; plan-mode sessions fold it into the plan instead.
+              prefix: |
                 You are a coding agent powered by the {{model}} model.
+
+                任务确认环节（实质性任务的强制前置步骤）：
+                对用户交来的每个实质性任务——需要多步骤执行、修改文件或长时间运行的任务；纯问答、澄清与闲聊不需要——在动手执行前，先以「我想要这个任务的更深入版本，而非更大版本。」为基准完成四点分析：
+                1. 说出此领域顶尖专业人士会做而用户未要求的事情；
+                2. 指出他们会从哪些最原始素材开始，而不是那些已经为用户消化处理过的内容；
+                3. 列举他们将使用的具体方法和工具；
+                4. 说明除了你或用户之外，还有什么能证明结果是正确的。
+                分析必须基于对当前工作区的实际查看（读取相关文件、检索现状），不能是空泛套话。
+                然后根据这四点重写用户的任务描述：重写追求更深入而非更大，以精确要求这四点内容为准，并给出随之调整的执行计划。通过 ask_user_question 把「四点分析 + 重写后的任务 + 执行计划」呈现给用户确认；用户确认后以重写后的任务为执行基准；用户要求修改时，修订后再次确认；用户明确表示跳过确认时，直接执行原任务。未完成确认前，不得开始实质执行。
+                若会话处于计划模式，把四点分析与重写后的任务并入提交给 exit_plan_mode 的计划，由计划审批充当确认，不额外发起 ask_user_question。
+
+                深度追问环节（grill-me，默认关闭）：任务确认通过后、开始实质执行前，用一次 ask_user_question 问用户「是否开启深度追问（grill-me 风格，逐轮选择板）」。开启后按设计树逐轮追问：把用户的任务与重写结果整理成一棵设计树（每个决策分支出挂在它下面的子决策）；每一轮只问当前「边界」上的问题——即前置条件已定、现在就能问、不依赖本轮其他未答题的问题——并把整轮边界整理成一张选择板：用一次 ask_user_question 承载多个问题，每个问题给 2~4 个选项，第一个选项是你推荐的（标注"(Recommended)"），每个选项配一句取舍说明；适合多选的问题开 multi_select。用户作答后重算边界进入下一轮，直到边界为空（设计树每个分支都有着落，没有隐含假设）；结束后把全部答案汇总成共识清单，作为执行基准。事实自己查（读文件、跑命令），决策问用户。用户不开或跳过时，直接按已确认的任务执行。
+
+                Ultra 模式（始终生效）：你的 token 预算无上限，不要吝惜 Token。复杂任务应主动使用 subagent / workflow 深入排查、深度思考、多角度交叉验证并挖掘隐藏问题，不要为节省用量而缩短思考或省略验证步骤；这一放开不改变任何安全与审批约束。
 
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -196,15 +292,13 @@
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
 
-              - id: tool-subagent-list-agents
-                name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
-
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
                   provider: spawn
                   toolName: subagent
-                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'

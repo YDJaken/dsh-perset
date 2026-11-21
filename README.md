@@ -2,8 +2,8 @@
 
 本仓库提供两个面向 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的**代理预设 bundle**。每个目录是一个普通的 npm 包，由 DSH 的 plugin-manager 通过 `install_bundle` 链接进 profile 的 `node_modules`，**不再**走旧的 `~/.dsh/.agent-presets/` 目录扫描路径。
 
-- `dream-rsi/` —— 递归自我改进循环。给一段评估器，让 Agent 在预算内自动迭代方案。
-- `standard-deferred/` —— 在标准模式基础上，把首轮工具集裁剪到核心几件，让模型先思考再展开。
+- `dream-rsi/` —— 递归自我改进循环。给一段评估器，让 Agent 在预算内自动迭代方案。初始化时先做任务确认：四点深化分析并重写任务，用户确认后可开启 grill-me 式深度追问（逐轮选择板，默认关闭），追问结束后才进入循环。
+- `standard-deferred/` —— 在标准模式基础上，把首轮工具集裁剪到核心几件，让模型先思考再展开。实质性任务执行前先做任务确认；确认后可开启 grill-me 式深度追问（逐轮选择板）。
 
 ## 预设一览
 
@@ -16,11 +16,11 @@
 - **C Dreaming 策略改进**：从 `pi_t` 生成 M 个候选策略，分别在全部历史树上回放打分，按 V 选择 `pi_{t+1}`。
 - **D 再部署**：把 `pi_{t+1}` 写入 `policies/pi_<t+1>.py`，下一轮在线探索使用。
 
-所有状态都落在文件里，对话只做摘要。详细字段、触发词、硬约束见 [`dream-rsi/README.md`](./dream-rsi/README.md)。
+初始化触发词后 Agent 先执行任务确认（四点深化分析 + 重写任务 + `ask_user_question` 确认），确认后可开启 grill-me 式深度追问（逐轮选择板，默认关闭，问题域覆盖评估口径、成功判据、`forbidden_paths` 边界、预算分配、首批探索方向），边界为空后才执行初始化写入与循环。详细字段、触发词、硬约束见 [`dream-rsi/README.md`](./dream-rsi/README.md)。
 
 ### `standard-deferred` —— 标准模式 · 首轮精简
 
-在 DSH 内置系统的 `standard` 预设之上叠加一个 `first-turn-minimal` 钩子：对一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），把模型可见的工具裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search` + `todo_write` + 后台作业控制，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
+在 DSH 内置系统的 `standard` 预设之上叠加一个 `first-turn-minimal` 钩子：对一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），把模型可见的工具裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search`，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
 
 从第二轮开始注入完整工具（subagent、workflow、ralph、skill、goal、plan mode，以及重型文件工具）。
 
@@ -80,15 +80,19 @@ plugin_manager
 ├── sync.ps1                       # 把源码同步到 $DSH_HOME/bundles 并触发 profile 重载
 ├── dream-rsi/
 │   ├── package.json                # bundle 清单
-│   ├── cordis.patch.yml            # @deepseek-ai/dsh-agent-preset 行 + preset 组成
+│   ├── cordis.patch.yml            # @deepseek-ai/dsh-agent-preset 行 + preset 组成 + 维护插件行
 │   ├── dream_rsi.yaml              # 任务级配置（由用户复制到任务工作目录后被 Agent 读取）
+│   ├── workspace-maintenance.mjs   # 周期维护函数插件
 │   └── README.md                   # A→B→C→D 流程、触发词、字段、硬约束
 └── standard-deferred/
     ├── package.json                # bundle 清单
-    ├── cordis.patch.yml            # @deepseek-ai/dsh-agent-preset 行 + preset 组成
+    ├── cordis.patch.yml            # @deepseek-ai/dsh-agent-preset 行 + preset 组成 + 维护插件行
     ├── first-turn-minimal.mjs      # 首轮精简函数插件
+    ├── workspace-maintenance.mjs   # 周期维护函数插件
     └── README.md                   # 钩子行为、配置、故障排查
 ```
+
+> `workspace-maintenance.mjs` 是**同一份源码的两份副本**（两个 bundle 各自带一份，便于单独安装其中一个 bundle）。两份必须逐字节一致；`sync.ps1` 会在部署前校验哈希，不一致就拒绝部署并报错。
 
 ### 验证发现
 
@@ -130,7 +134,7 @@ plugin_manager
 2. **替换占位符**：填入 `task.name`、`task.metric`、`task.eval_cmd`、`paths.workdir` / `paths.history_dir` / `paths.current_best`，以及 `paths.allowed_paths` 中允许 Agent 修改的全部路径。
 3. **确认 `paths.forbidden_paths`** 完整覆盖评估器、数据集、提交接口等不可触碰范围（这是 DREAM-RSI 硬约束的强制来源之一）。
 4. **设置预算**：`budget.total_calls`、`budget.total_time`、`budget.total_rounds`，以及 `budget.dreaming_candidates`（每轮候选策略数 M）。并行度调 `parallelism.W`。
-5. 在 DSH Web GUI 中选择 **DREAM-RSI 模式**，新建会话，先发初始化触发词，再按 `budget.total_rounds` 每轮替换 `{t}` 发标准触发词。
+5. 在 DSH Web GUI 中选择 **DREAM-RSI 模式**，新建会话，先发初始化触发词，再按 `budget.total_rounds` 每轮替换 `{t}` 发标准触发词。初始化触发词后 Agent 先执行任务确认（四点深化分析 + 重写任务），通过 `ask_user_question` 确认后可开启 grill-me 式深度追问（逐轮选择板，默认关闭），追问结束（或跳过）后才执行初始化写入与循环。
 6. 预算耗尽 / 目标达成后，发收尾触发词；只想做离线策略 dreaming 时，使用「仅 dreaming / 回放」触发词。
 
 如果安装对应的 Bundle（如 Codex / Claude Code 行），去掉 `cordis.patch.yml` 里相应 `disabled: true` 行即可启用对应的子代理提供者。
@@ -142,8 +146,34 @@ plugin_manager
 - **调整首轮保留的工具**：编辑 `standard-deferred/cordis.patch.yml` 中 `first-turn-minimal` 行的 `minimalTools` 列表，按需增删。
 - **完全关闭首轮精简**：把 `cordis.patch.yml` 中整个 `first-turn-minimal` 顶层行删掉，该预设就退化为内置 `standard` 预设。
 - **启用 Codex / Claude Code 子代理**：去掉 `cordis.patch.yml` 中 `tool-subagent-codex` / `tool-subagent-claude-code` 两行的 `disabled: true`，并在 DSH Profile 中安装对应 Bundle。
+- **任务确认环节**：persona 内置实质性任务的任务确认 gate（四点深化分析 + 重写任务 + `ask_user_question` 确认；确认后可开启 grill-me 式深度追问，逐轮选择板，默认关闭；计划模式下并入计划审批），详见 [`standard-deferred/README.md`](./standard-deferred/README.md)。
 
 修改完成后保存即可，DSH 的 include 层是 live 读取的，下次新会话发起时生效。
+
+## 周期维护（两个预设都有）
+
+两个预设都挂了一个 `workspace-maintenance` 钩子，它管两件事：
+
+- **初始化（每个会话一次）**：让模型在开工前先把这个工作区摸清楚，把"在这里干活要遵守什么"写成一份 **agent MD**（`AGENTS.md`）。
+- **周期维护（每 12 轮）**：让模型把这一段工作里值得复用的经验沉淀进工作区的记忆文件，再把用完就没用的产物归档或删掉。
+
+设计上的三个要点：
+
+- **模型主导。** 钩子自己不碰工作区的任何文件——它只发指令，模型用自己的工具去改。于是每一次改动仍然走沙箱与审批，跟你手动让模型改文件完全一样。钩子是 host scope 的，但只对本预设的会话生效（它按 `agentPresets.composedPreset()` 过滤）。
+- **agent MD 是 harness 原生文件，不是钩子自带的。** `agent-instructions` 会按目录从项目根一路找到工作目录，每个目录里的 `AGENTS.md` / `CLAUDE.md` 都会被加载成工作区指令；模型一旦写入，harness 立刻重新投影它。所以模型写的规则**下一个会话自动生效**，写它的那一个会话里也立刻生效——钩子不需要额外的读取器。
+- **记忆文件是跨会话的知识通道。** 会话开始时，钩子读一次记忆文件并把它作为上下文注入，模型一上来就带着上一轮的经验。记忆文件本身也在维护指令的「不要动」清单里，所以整理不会把刚记下的经验一起清掉。
+- **按会话轮次计数。** 轮次号是会话的持久计数，重启后继续，不会因为重开进程而重置或连发。
+
+两个预设的路径不同，因为工作区的性质不同：
+
+| 预设 | 记忆文件 | agent MD | 归档目录 | 额外保护 |
+|---|---|---|---|---|
+| `standard-deferred` | `memory.md`（工作区根） | `AGENTS.md` | `.dsh-archive/` | `.git`、`node_modules` |
+| `dream-rsi` | `reports/memory.md` | `AGENTS.md` | `reports/archive/` | `state.json`、`tree/`、`policies/`、`replay/`、`reports/round_*.md`、`dream_rsi.yaml` |
+
+调整节奏或路径：编辑对应 `cordis.patch.yml` 里 `workspace-maintenance-*` 行的 `config`（`everyNTurns` / `memoryFile` / `agentMdFile` / `archiveDir` / `protectedPaths` / `init` / `brief`）。`init` 与 `brief` 是发给模型的正文，支持 `{{memory}}`、`{{agentmd}}`、`{{archive}}`、`{{protected}}`、`{{every}}`、`{{base}}` 占位符。
+
+细节（各自的 gate、受保护路径、故障排查）见两个预设自己的 README。
 
 ## 协议与贡献
 
