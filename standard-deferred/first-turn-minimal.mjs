@@ -289,7 +289,9 @@ export function apply(ctx, config = {}) {
     if (state === undefined || state.lifted || !eligible(ctx, agent)) return assembled;
 
     const visible = ctx.tools.getAll(agent).map((tool) => tool.name);
-    const notice = { name: SECTION_NAME, text: buildNoticeSection(visible) };
+    // `order` is required on PromptSection; a missing key becomes `order: undefined`,
+    // which the session's JSON snapshot validation rejects at the system/message append.
+    const notice = { name: SECTION_NAME, order: 9999, text: buildNoticeSection(visible) };
     return { ...assembled, sections: [...(assembled.sections ?? []), notice] };
   });
 }
