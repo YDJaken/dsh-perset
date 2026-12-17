@@ -22,7 +22,7 @@
 
 在 DSH 内置系统的 `standard` 预设之上叠加一个 `first-turn-minimal` 钩子：对一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），把模型可见的工具裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search`，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
 
-从第二轮开始注入完整工具（subagent、workflow、ralph、skill、goal、plan mode，以及重型文件工具）。
+从第二轮开始注入完整工具（subagent、skill、goal、plan mode，以及重型文件工具）。
 
 适合希望降低首轮工具噪声、避免模型一上来就误调重型工具的场景。详见 [`standard-deferred/README.md`](./standard-deferred/README.md)。
 

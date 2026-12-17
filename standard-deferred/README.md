@@ -1,10 +1,10 @@
 # standard-deferred 预设
 
-`standard-deferred` 在 DSH 内置 `standard` 预设之上叠加了一个 `first-turn-minimal` 钩子：一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），模型可见的工具被裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search`，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
+`standard-deferred` 在 DSH 内置 `standard` 预设之上叠加了一个 `first-turn-minimal` 钩子：人发起的全新会话，其第一步只保留一组只读工具（`ask_user_question`、shell、`read`/`glob`/`grep`、`web_search`），其余工具全部被掩码藏起；系统提示尾部追加一段说明，列出这一步实际可见的工具，并告诉模型完整工具集从下一步起自动恢复。
 
-首轮清单共 9 个工具名（`ask_user_question`、`pwsh`、`bash`、`read`、`write`、`edit`、`glob`、`grep`、`web_search`）；`bash` 在 Windows 上被预设禁用，所以 Windows 首轮实际可见 8 个。2026-11-21 精简掉 `read_image`、`todo_write`、`job_output`、`job_kill`：全新会话的首步用不到它们——后台作业尚不存在，工作区盘点不需要图片，todo 跟踪从执行阶段才开始。`web_search` 保留：四点深化分析常需要查第一手资料。
+首轮清单共 7 个工具名（`ask_user_question`、`pwsh`、`bash`、`read`、`glob`、`grep`、`web_search`）；shell 按平台只注册一个，所以每个平台首轮实际保留 6 个。清单是只读的：没有 `write`、`edit`，模型在这一步只能盘点工作区，所有文件修改顺延到下一步。`web_search` 保留：四点深化分析常需要查第一手资料。
 
-从第二轮开始注入完整工具（subagent、workflow、ralph、skill、goal、plan mode、present，以及重型文件工具）。
+自第二步开始恢复完整工具（subagent、skill、goal、plan mode、present、write/edit，以及 MCP 工具）。
 
 适合希望降低首轮工具噪声、避免模型一上来就误调重型工具的场景。
 
@@ -35,7 +35,7 @@ persona 内置一个任务确认 gate：对每个实质性任务——需要多�
 
 ## 工具面与暴露
 
-在 DSH 内置 `standard` 的全部工具基础上，`standard-deferred` 多挂了一个函数插件 `first-turn-minimal`，负责在装配时按 preset id 过滤是否裁剪。工具面与 `standard` 对齐，两处有意不同：ralph 保持启用（内置 standard 默认禁用），`tool-web` 只开 `web_search`（`fetch: false`）：
+在 DSH 内置 `standard` 的全部工具基础上，`standard-deferred` 多挂了一个函数插件 `first-turn-minimal`，负责在装配时按 preset id 过滤是否裁剪。工具面与 `standard` 对齐，一处有意不同：`tool-web` 只开 `web_search`（`fetch: false`）：
 
 - **shell**（bash 或 pwsh，按平台自动启用）
 - **filesystem**（fs + fs-search）
@@ -46,15 +46,13 @@ persona 内置一个任务确认 gate：对每个实质性任务——需要多�
 - **plan mode**（在孤立 realm 中挂 planMode 服务）
 - **compaction**（compaction-basic + command-compact + tool-result-pruner，在孤立 realm 中挂 `compaction` 与 `toolResultPruner` 服务）
 - **delegation**（subagent-control、subagent-list-agents、subagent spawn/fork，spawn 允许子代理自选模型；codex/claude-code 行默认禁用）
-- **workflow**（workflow-ptc + tool-workflow）
-- **ralph**（tool-ralph，continuable 模式，每轮 64 回合；内置 standard 已默认禁用，本预设保持启用）
 - **剩余模型可见**：tool-ask-user / tool-todo / tool-web（`fetch: false`）/ present / time-context
 - **休眠行**（tool-plugin-manager / tool-plugin-market，默认 `disabled: true`，装对应 Bundle 后去掉 `disabled` 生效）
 
 ## 一次性配置
 
 1. 按本目录根 [README.md §「安装与启用」](../README.md#安装与启用) 把仓库装进 DSH profile。
-2. （可选）调整首轮保留的工具：编辑 `cordis.patch.yml` 中 `first-turn-minimal` 行的 `minimalTools` 列表，按需增删。需要保留的字符串是 DSH 给模型暴露的工具名（出现在系统提示 `tools` 数组中的 `name` 字段），例如 `ask_user_question` / `pwsh` / `read` / `edit` / `glob` / `grep` 等。
+2. （可选）调整首步保留的工具：编辑 `cordis.patch.yml` 中 `first-turn-minimal` 行的 `minimalTools` 列表，按需增删。名字必须是 DSH 已注册的继承工具（出现在请求 `request/header` 事件的 `tools` 数组里的 `name`），例如 `ask_user_question` / `pwsh` / `read` / `edit` / `glob` / `grep`。本机没有注册的名字（如 Windows 上的 `bash`）会被自动跳过并在 DSH 日志里记一条警告。
 3. （可选）完全关闭首轮精简：把 `cordis.patch.yml` 中整个 `first-turn-minimal` 顶层行删掉，该预设就退化为内置 `standard` 预设。
 4. （可选）启用 Codex / Claude Code 子代理：去掉 `cordis.patch.yml` 中 `tool-subagent-codex` / `tool-subagent-claude-code` 两行的 `disabled: true`，并在 DSH Profile 中安装对应 Bundle。
 
@@ -75,6 +73,8 @@ persona 内置一个任务确认 gate：对每个实质性任务——需要多�
 写入指令明确要求：只写在这个工作区里**实际验证过**的事实，不写通用编程常识；文件已存在时先读、只补充或修正，不删除已有条目。
 
 对 `standard-deferred` 而言，这一步**不走任务确认环节**——它是会话初始化的固定动作，不是用户交来的新任务。
+
+首步是只读的，所以规则文件最早在**第二步**才会落盘：首步先读取并盘点工作区，下一步再写。
 
 ### 周期维护：每 12 轮整理一次
 
@@ -114,15 +114,42 @@ persona 内置一个任务确认 gate：对每个实质性任务——需要多�
 
 要关掉这个钩子，把整个 `workspace-maintenance-standard-deferred` 顶层行删掉即可。
 
-## 钩子的两个 gate
+## 首步掩码如何生效
 
-`first-turn-minimal.mjs` 在 `system-prompt/assemble` 上挂一个监听，裁剪只在**两个条件同时满足**时生效：
+`first-turn-minimal.mjs` 用 `agent.ctx.tools.restrict({ allow })` 给 agent 装一个工具掩码。掩码在三个条件同时满足时才安装：
 
-1. **preset 匹配**：监听会读 `agentPresets.composedPreset(agent.ctx)`，不匹配 `standard-deferred` 时直接放行原 assembly。这样在 host scope 挂的监听不会污染其他 preset 的会话，等价于「scope-local」语义。
-2. **首轮 step 未起**：监听读 `session.snapshotEvents()`，若 log 中已经有 `step/start`，说明不是首次装配，放行。被恢复的会话、fork 出来的子代理都会落到这个分支，不会被裁剪。
+1. **preset 匹配**：`agentPresets.composedPreset(agent.ctx)` 等于 `standard-deferred`，否则不装。钩子挂在 host scope，这个条件让它只作用于本预设的会话。
+2. **不是委派子会话**：session header 的 `origin === 'subagent'` 或 `delegationDepth > 0` 时不装，spawn/fork 出来的子代理第一步就有完整工具。
+3. **首步尚未开始**：session log 里还没有 `step/start`。被恢复的会话都落在这一支，不会被掩码。
+
+安装与撤销的时机：
+
+- **安装**在 `agent/created`。agent 工厂会 `await` 这个事件，而每一步的工具集在 `preStep` 一开始解析并快照当时的限制，所以掩码一定赶在首步解析之前就位。
+- **撤销**在第一个 `step/start` 写入 session log 时。首步全程被藏的工具都不可调用（调用其名字返回 `UNKNOWN_TOOL`）；首步出错后重试会开启新的一步，同样拿到完整目录。
+- **补装**：`minimalTools` 里某个名字在安装时还没注册，`tools/change` 让它可见后会被补进掩码。
+
+掩码的边界与失败行为：
+
+- **只能约束继承来的工具。** 只在 agent 自身作用域注册的工具掩码管不到，会照常可见，并在 DSH 日志里被报为 `agent-local`。提示段如实列出这一步实际可见的全部工具，包括这些残留。
+- **失败即放行。** session log 读不了、或注册表拒绝掩码时，钩子记一条警告并保持完整目录，提示段也不会出现。
+
+不要改回在 `system-prompt/assemble` 里过滤工具：那个瀑布不携带工具，返回的 `tools` 字段会被丢弃，只会剩下一段与事实不符的提示。它在这里只负责追加说明段落。
+
+## 回归检查
+
+`..\tests\first-turn-minimal.test.mjs` 用假的 ctx 和注册表覆盖安装、撤销、补装、委派子会话跳过、未注册名字、agent 本地工具和失败放行。改钩子后运行：
+
+```powershell
+node --test "$env:USERPROFILE\.dsh\.agent-presets\tests\first-turn-minimal.test.mjs"
+```
+
+测试放在预设目录之外，`sync.ps1` 才不会把它拷进已安装的 bundle。
+
+验证真实效果看会话日志：新建一个任务，读该会话第一步的 `request/header` 事件，其 `tools` 应只有保留清单里的名字；第二步的 `request/header` 应恢复完整目录。
 
 ## 排错
 
-- **首轮看不到预期工具**：检查 `minimalTools` 列表是否误删，或 `first-turn-minimal` 的 `inject: ['agentPresets']` 行是否完整。
-- **首轮被裁了但其他 preset 也被裁**：说明 `composedPreset` 过滤没生效，确认 `cordis.patch.yml` 里 `first-turn-minimal` 行带 `inject: ['agentPresets']` 且 `cordis-plugin-include` / `dsh-app-boot` 是当前构建。
+- **首步看不到预期工具**：检查 `minimalTools` 列表是否误删，或 `first-turn-minimal` 的 `inject` 行是否完整；再看 DSH 日志里有没有 `first-turn-minimal:` 开头的警告（名字未注册、agent 本地工具、掩码安装失败）。
+- **首步工具没变少**：确认会话用的是 `standard-deferred` 预设，且是全新的人发起会话；委派子会话和已恢复的会话本来就不掩码。用会话第一步的 `request/header` 事件核对，不要凭提示段判断。
+- **其他 preset 的会话也被掩码**：说明 `composedPreset` 过滤没生效，确认 `cordis-plugin-include` / `dsh-app-boot` 是当前构建。
 - **preset 在 Roster 里显示「加载失败」**：DSH 日志里会有 `agent-presets: preset "<id>" failed to mount: <reason>`。最常见原因：`first-turn-minimal.mjs` 的相对路径没被锚定（参见本目录根 [README.md §「为什么 first-turn-minimal 在顶层 insert」](../README.md#为什么-first-turn-minimal-在顶层-insert-而不是-preset-内)）。

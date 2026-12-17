@@ -148,7 +148,7 @@
       config:
         id: standard-deferred
         name: 标准模式 · 首轮精简
-        description: 在标准模式基础上，对话首步只暴露只读的极简工具集（shell、read/glob/grep、web_search、ask_user_question），让模型先从提示词思考并盘点工作区；自第二步开始注入全部工具（subagent、workflow、write/edit、skill、goal、todo 等）。适合希望降低首轮工具噪声的场景。
+        description: 在标准模式基础上，对话首步只暴露只读的极简工具集（shell、read/glob/grep、web_search、ask_user_question），让模型先从提示词思考并盘点工作区；自第二步开始注入全部工具（subagent、write/edit、skill、goal、todo 等）。适合希望降低首轮工具噪声的场景。
         order: 2
         plugins:
 
@@ -273,7 +273,7 @@
                   headChars: 4096
                   tailChars: 1024
 
-          # ── delegation and workflows ────────────────────────────────────────
+          # ── delegation ────────────────────────────────────────
           # The `subagents` registry and its spawn/fork backends live in the
           # HOST composition; this preset contributes the delegation TOOLS,
           # which resolve that host registry by `ctx.get`.
