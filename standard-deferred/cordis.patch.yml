@@ -276,15 +276,10 @@
           # ── delegation and workflows ────────────────────────────────────────
           # The `subagents` registry and its spawn/fork backends live in the
           # HOST composition; this preset contributes the delegation TOOLS,
-          # which resolve that host registry. Only the `workflow-ptc` row
-          # needs an entry-local realm because nothing outside an agent
-          # reads the workflow engine; everything else resolves the host
-          # registry by `ctx.get`.
+          # which resolve that host registry by `ctx.get`.
           - id: delegation
             name: cordis:group
             group: true
-            isolate:
-              workflowEngine: true
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
@@ -328,20 +323,6 @@
                   provider: claude-code
                   toolName: subagent_claude_code
                   maxDepth: provider-managed
-
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
-
-              - id: tool-ralph
-                name: '@deepseek-ai/dsh-tool-ralph'
-                config:
-                  subagentProvider: spawn
-                  maxRounds: 64
 
           # ── remaining model-facing rows ─────────────────────────────────────
           - id: tool-ask-user
