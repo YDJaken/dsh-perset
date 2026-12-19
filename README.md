@@ -20,9 +20,9 @@
 
 ### `standard-deferred` —— 标准模式 · 首轮精简
 
-在 DSH 内置系统的 `standard` 预设之上叠加一个 `first-turn-minimal` 钩子：对一个全新会话的首次装配（log 中还没有 `step/start` 事件的那次），把模型可见的工具裁剪到 `ask_user_question` + shell + 读/写/编辑/glob/grep + `web_search`，并在尾部追加一段提示，告诉模型完整工具集会在下一步自动恢复。
+在 DSH 内置系统的 `standard` 预设之上叠加一个 `first-turn-minimal` 钩子：对全新、非委派、非计划模式的顶层会话，首步仅继承白名单中当前可用的工具（默认 `ask_user_question`、shell、`read`/`glob`/`grep`、`web_search`）。`cua_run_code` 等 Agent 本地工具不受限制，`web_search` 还受模型路由约束，所以实际清单以请求为准，不写死数量。系统提示尾部追加中文说明，列出实际可见工具，并要求本步只做只读盘点；从下一步起解除掩码，可用性仍由平台、路由、计划模式和团队状态决定。
 
-从第二轮开始注入完整工具（subagent、skill、goal、plan mode，以及重型文件工具）。
+与 0.3.0-rc.4 的内置 `standard` 对齐：补 `progress-updates` 与随包 `customSkillDirs`，开启 `web_fetch`，保持 spawn 子代理默认可续聊，`plugin_manager` 按 `profileContext` 启用。首步掩码、任务确认/grill-me/Ultra persona 和周期维护是本地定制。
 
 适合希望降低首轮工具噪声、避免模型一上来就误调重型工具的场景。详见 [`standard-deferred/README.md`](./standard-deferred/README.md)。
 
@@ -152,10 +152,12 @@ plugin_manager
 
 ## 周期维护（两个预设都有）
 
-两个预设都挂了一个 `workspace-maintenance` 钩子，它管两件事：
+两个预设都挂了一个 `workspace-maintenance` 钩子。它只发模型可见的 user-role notice，由模型自己用工具写文件，不改工作区：
 
-- **初始化（每个会话一次）**：让模型在开工前先把这个工作区摸清楚，把"在这里干活要遵守什么"写成一份 **agent MD**（`AGENTS.md`）。
-- **周期维护（每 12 轮）**：让模型把这一段工作里值得复用的经验沉淀进工作区的记忆文件，再把用完就没用的产物归档或删掉。
+- **初始化（每个宿主进程内的首次可服务 turn）**：让模型先摸清工作区，用 `write`/`edit` 把实际验证过的规则写入 `AGENTS.md`；它不替代用户任务确认，也不授权写 RSI 状态。`standard-deferred` 因首步无专用写工具，把初始化延迟到掩码解除后的步骤。
+- **周期维护（每 12 个 Session turn）**：让模型改写 `memory.md` 沉淀跨轮经验，清理本次会话的一次性产物，并只在确证失效时定点改 `AGENTS.md`。`protectedPaths` 是清理时不得删除/移动/归档的提示名单，不禁止 memory 重写或 AGENTS 纠错，也不是文件系统强制。
+
+记账状态是宿主进程内的 Map：普通轮次/同进程 resume 不重复，但 HMR 或进程重启后可能重发初始化/读记忆；持久 turn 计数器仍保持维护间隔。
 
 设计上的三个要点：
 
