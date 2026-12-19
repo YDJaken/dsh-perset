@@ -122,7 +122,7 @@ const SUMMARY_MAX_CHARS = 120;
 function boundSummary(summary) {
   return summary.length <= SUMMARY_MAX_CHARS
     ? summary
-    : `${summary.slice(0, SUMMARY_MAX_CHARS - 1)}...`;
+    : `${summary.slice(0, SUMMARY_MAX_CHARS - 3)}...`;
 }
 
 /**
@@ -334,26 +334,32 @@ export function apply(ctx, config = {}) {
     ? DEFAULT_MAX_MEMORY_CHARS
     : requirePositiveInteger(config.maxMemoryChars, 'maxMemoryChars');
 
-  // Per-session bookkeeping, keyed by session id so a resumed session neither
-  // re-reads the memory it already holds nor repeats a served brief.
+  // Per-process bookkeeping, keyed by session id. It survives ordinary turns
+  // and resume in this host process; a reload or restart starts a new table, so
+  // the initialization/memory notices may be delivered again for an existing
+  // session. The durable turn counter still keeps the cadence correct.
   const sessions = new Map();
 
   /**
-   * Read one session's bookkeeping, creating it on first use.
+   * Read one session's bookkeeping, creating it on first use. Refresh its
+   * insertion order so long-lived active sessions are not evicted as stale.
    *
    * @param {string} sessionId - the session's id.
    * @returns {{ memoryRead: boolean, pending: boolean, initSent: boolean }} the session's bookkeeping.
    */
   const stateOf = (sessionId) => {
     let state = sessions.get(sessionId);
-    if (undefined === state) {
-      state = { memoryRead: false, pending: false, initSent: false };
+    if (undefined !== state) {
+      sessions.delete(sessionId);
       sessions.set(sessionId, state);
-      while (sessions.size > MAX_TRACKED_SESSIONS) {
-        const oldest = sessions.keys().next();
-        if (oldest.done === true) break;
-        sessions.delete(oldest.value);
-      }
+      return state;
+    }
+    state = { memoryRead: false, pending: false, initSent: false };
+    sessions.set(sessionId, state);
+    while (sessions.size > MAX_TRACKED_SESSIONS) {
+      const oldest = sessions.keys().next();
+      if (oldest.done === true) break;
+      sessions.delete(oldest.value);
     }
     return state;
   };
@@ -364,8 +370,13 @@ export function apply(ctx, config = {}) {
     const sessionId = agent.session?.header?.id;
     if (undefined === sessionId) return decision;
 
-    // A turn whose number is a multiple of the cadence is due for a brief.
     const due = 0 === turn % everyNTurns;
+
+    // Do not allocate bookkeeping for every other preset and delegated child:
+    // those sessions share this host process and must not evict tracked work.
+    if (composedPreset(ctx, agent) !== presetId) return decision;
+    if (isDelegated(agent)) return decision;
+
     const state = stateOf(sessionId);
 
     /**
@@ -378,16 +389,10 @@ export function apply(ctx, config = {}) {
       return decision;
     };
 
-    if (decision.kind === 'reject') return defer();
-
-    // Gate 1: only this row's preset.
-    if (composedPreset(ctx, agent) !== presetId) return defer();
-
-    // Gate 2: delegated children do their parent's task, not workspace upkeep.
-    if (isDelegated(agent)) return defer();
-
-    // Gate 3: plan mode forbids mutating the workspace.
+    // Plan mode forbids mutating the workspace.
     if (planModeActive(ctx, agent)) return defer();
+
+    if (decision.kind === 'reject') return defer();
 
     // Both messages ride the first step of a turn. Later steps of the same turn
     // must not re-arm the pending flag, or one due turn would deliver twice.
@@ -403,10 +408,9 @@ export function apply(ctx, config = {}) {
     const memoryPath = absolutePath(directory, memoryFile);
     const agentMdPath = absolutePath(directory, agentMdFile);
     const archivePath = absolutePath(directory, archiveDir);
-    // The knowledge file, the agent MD and the archive are protected by
-    // construction: a maintenance pass must not archive what it just recorded,
-    // nor the rules the agent is following, nor the archive it is about to
-    // write.
+    // The knowledge file, the agent MD and the archive are on the cleanup
+    // keep-out list by construction. The prompt still permits the explicit
+    // memory rewrite and targeted AGENTS corrections that are their purpose.
     const protectedAbsolute = [...new Set([
       memoryPath,
       agentMdPath,
@@ -417,16 +421,17 @@ export function apply(ctx, config = {}) {
     const inserted = [];
 
     if (!state.memoryRead) {
-      state.memoryRead = true;
       const memory = await readMemoryFile(ctx, memoryPath, maxMemoryChars, signal);
+      if (signal?.aborted) return defer();
+      state.memoryRead = true;
       if (undefined !== memory) {
         inserted.push({
           id: `${MEMORY_ID_PREFIX}${turn}`,
           kind: MEMORY_SOURCE_KIND,
-          summary: boundSummary(`Workspace memory from ${memoryFile}`),
+          summary: boundSummary(`工作区记忆：${memoryFile}`),
           text: [
-            `Workspace memory - what earlier work in this workspace left behind (${memoryPath}).`,
-            'Treat it as prior experience to build on, and re-verify anything that looks doubtful.',
+            `工作区记忆——此前的工作在这里留下的经验（${memoryPath}）。`,
+            '把这些内容当作可借鉴的先前经验；看起来可疑或可能过期的地方要重新核实。',
             '',
             memory,
           ].join('\n'),
@@ -434,15 +439,17 @@ export function apply(ctx, config = {}) {
       }
     }
 
-    // Initialization: the session's own first turn asks the model to write the
-    // agent MD. It is delivered once per session, on the first turn that can
-    // carry it, and it rides the same slot as every other injected message.
-    if (!state.initSent) {
+    // Initialization: a fresh standard-deferred session's first step is the
+    // intentionally write-free inspection step. Defer its init notice until
+    // the mask lifts, so the prompt never asks this step to write a file.
+    const deferInitForFirstStep = config.deferInitFirstStep === true && turn === 1 && step === 1;
+
+    if (!state.initSent && !deferInitForFirstStep) {
       state.initSent = true;
       inserted.push({
         id: `${INIT_ID_PREFIX}${turn}`,
         kind: INIT_SOURCE_KIND,
-        summary: boundSummary('Write the workspace agent rules file'),
+        summary: boundSummary('写入工作区规则文件'),
         text: renderTemplate(initTemplate, {
           '{{base}}': directory,
           '{{memory}}': memoryPath,
@@ -459,7 +466,7 @@ export function apply(ctx, config = {}) {
       inserted.push({
         id: `${BRIEF_ID_PREFIX}${turn}`,
         kind: BRIEF_SOURCE_KIND,
-        summary: 'Scheduled workspace maintenance pass',
+        summary: '例行工作区维护',
         text: renderTemplate(briefTemplate, {
           '{{base}}': directory,
           '{{memory}}': memoryPath,

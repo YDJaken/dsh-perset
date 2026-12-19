@@ -62,6 +62,7 @@ function harness(options = {}) {
     agentPresets: { composedPreset: () => preset },
     logger: { warn: (message, ...args) => warnings.push(format(message, ...args)) },
     on: (event, listener) => { listeners.set(event, [...(listeners.get(event) ?? []), listener]) },
+    effect: (create) => create(),
   }
   const emit = (event, ...args) => {
     for (const listener of listeners.get(event) ?? []) listener(...args)
@@ -76,7 +77,7 @@ function harness(options = {}) {
     return presentation
   }
   apply(ctx, minimalTools === undefined ? {} : { minimalTools })
-  return { agent, emit, warnings, visible, inherited, assemble }
+  return { agent, ctx, emit, warnings, visible, inherited, assemble }
 }
 
 test('a fresh session masks every inherited tool outside the read-only set', () => {
@@ -151,7 +152,7 @@ test('a registry that rejects the mask fails open with the full catalog and no n
   assert.match(h.warnings.join('\n'), /could not mask/)
 })
 
-test('the notice names the tools the first step admits and is absent from the next step', async () => {
+test('the notice names the tools the first step admits and is withdrawn from the next step', async () => {
   const h = harness({ absent: ['bash'] })
   h.emit('agent/created', { agent: h.agent })
   const first = await h.assemble()
@@ -159,6 +160,30 @@ test('the notice names the tools the first step admits and is absent from the ne
   assert.equal(first.sections[1].name, 'preset:first-turn-minimal:notice')
   for (const name of ADMITTED) assert.match(first.sections[1].text, new RegExp(`^- ${name}$`, 'm'))
   assert.doesNotMatch(first.sections[1].text, /^- (write|edit|bash)$/m)
+  assert.match(first.sections[1].text, /权威清单/)
   h.emit('session/event', h.agent.session, { type: 'step/start' })
+  const second = await h.assemble()
+  assert.equal(second.sections.length, 2)
+  assert.equal(second.sections[1].name, 'preset:first-turn-minimal:notice')
+  assert.equal(second.sections[1].text, '')
+  assert.match(second.sections[1].replacement, /首步精简限制已解除/)
+})
+
+test('a session starting in plan mode is not masked and gets no notice', async () => {
+  const h = harness()
+  h.ctx.agentPresets.serviceFor = () => ({ get: () => ({ active: true }) })
+  h.emit('agent/created', { agent: h.agent })
+  assert.equal(h.visible().length, INHERITED.length)
   assert.equal((await h.assemble()).sections.length, 1)
+})
+
+test('plan mode becoming active during the first step lifts the whole mask', () => {
+  const h = harness()
+  let plan = { active: false }
+  h.ctx.agentPresets.serviceFor = () => ({ get: () => plan })
+  h.emit('agent/created', { agent: h.agent })
+  assert.equal(h.visible().includes('write'), false)
+  plan = { active: true }
+  h.emit('tools/change')
+  assert.equal(h.visible().includes('write'), true)
 })

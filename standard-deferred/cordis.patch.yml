@@ -5,11 +5,14 @@
 # rows carried by bundle patches. Plugin names cross-checked against the current
 # cordis-composition-reference/packages.md manifest.
 #
-# This preset mirrors the shipped `standard` preset's composition, but layers
-# in a `first-turn-minimal` hook (top-level, see below) that trims the
-# model-facing catalog on a brand-new session's first assembly for agents
-# joined to this preset. From the second step onward the full catalog is
-# restored automatically. See first-turn-minimal.mjs for the gate.
+# This preset tracks the rc.4 shipped `standard` composition (including
+# progress-updates, bundled custom skills, web_fetch, continuable spawn and
+# profileContext-gated plugin_manager), but layers in a `first-turn-minimal`
+# hook and this preset's Chinese confirmation/grill/Ultra persona plus
+# workspace maintenance. The hook trims inherited tools on a fresh top-level
+# non-plan session's first step; from later steps the mask lifts, while actual
+# availability still depends on platform, model route, mode and local tools.
+# See first-turn-minimal.mjs for the gate.
 #
 # The composition rows track the shipped `standard` preset
 # (packages/bundle/web-app/presets/standard.patch.yml): the plan-mode wording,
@@ -50,12 +53,13 @@
       name: './first-turn-minimal.mjs'
       inject: ['agentPresets']
       config:
-        # First-step keep-set, read-only (2026-11-27: dropped `write` and
-        # `edit` at the user's choice, so the first step only inspects the
-        # workspace and every file change waits for the next step). `bash`
-        # stays listed for POSIX profiles; the hook leaves out any name this
-        # machine has not registered. `web_search` stays per user's request:
-        # primary-source lookup belongs in the deepening analysis.
+        # First-step keep-set for inherited tools (2026-11-27: dropped
+        # `write` and `edit` at the user's choice, so the first step only
+        # inspects the workspace and file changes wait for later steps).
+        # `bash` stays listed for POSIX; absent names are skipped. `web_search`
+        # stays per user request. Agent-local tools (e.g. cua_run_code) cannot
+        # be restricted and remain visible; actual visibility is reported by
+        # the notice rather than inferred from this list.
         minimalTools:
           - ask_user_question
           - pwsh
@@ -86,57 +90,61 @@
       config:
         presetId: standard-deferred
         everyNTurns: 12
+        # The first step is intentionally write-free; deliver the init notice
+        # on the first step where the normal write/edit tools are available.
+        deferInitFirstStep: true
         # The knowledge file lives beside the workspace's own instruction file
         # and is read back at the start of every later session.
         memoryFile: memory.md
         agentMdFile: AGENTS.md
         # Where the model moves anything it judges still worth keeping.
         archiveDir: .dsh-archive
-        # Never touched by a maintenance pass: version control and installed
-        # dependencies. The memory file and the archive directory are
-        # protected by the plugin itself.
+        # Cleanup keep-out entries: version control and installed dependencies.
+        # memory/AGENTS/archive are appended by the hook." Do not delete, move
+        # or archive these paths. They are prompt instructions, not automatic
+        # filesystem enforcement; memory rewrite and targeted AGENTS fixes are
+        # explicit exceptions to this cleanup list.
         protectedPaths:
           - .git
           - node_modules
         init: |
           【工作区初始化：写下这个工作区的规则】
 
-          这是本预设的会话初始化步骤，不是用户交来的新任务。不要为此走任务确认流程，也不要停下来向用户提问；写完直接继续用户交办的事。
+          这是本预设自动注入的工作区初始化，不是用户交来的新任务，也不是开始执行用户任务的授权。不要为它另走任务确认或向用户提问；它不替代 persona 对用户任务的确认，初始化后仍按 persona 处理用户任务。
 
-          在动手做用户的事之前，先把这个工作区摸清楚，把规则写下来，让以后的会话不必重新摸索。
+          先只读了解当前工作区，再用 write 或 edit（不要用 apply_patch 或 shell 写入）整理 {{agentmd}}，让以后的会话不必重新摸索。
 
           写入位置：{{agentmd}}
 
           写什么：
-          - 你在这个工作区里实际验证过的事实：怎么构建、怎么测试、怎么跑起来、目录和文件各自负责什么。
-          - 踩过的坑和原因，以及下次该怎么绕开。
+          - 你实际验证过的事实：怎么构建、测试、运行，目录和文件各自负责什么。
+          - 踩过的坑及其原因，以及下次该怎么绕开。
           - 这个工作区特有的约定与禁区：哪些路径不要动、哪些文件是生成物、哪些改动必须成套做。
-          - 不要写通用编程常识，也不要写与这个工作区无关的通用建议。
+          - 不写通用编程常识，也不写与这个工作区无关的建议。
 
           怎么写：
-          - 用祈使句写规则，一条一行，每条都能独立照做。
-          - 如果 {{agentmd}} 已经存在，先读它：保留已有条目，只补充或修正，不要删除已经写下的规则。
-          - 规则要短而准。写你确证的，不要写猜测。
+          - 用祈使句，一行一条，每条都能独立照做；短而准确，只写你确证的，不写猜测。
+          - 先读 {{agentmd}} 的现有内容。保留仍成立的条目，只补充或修正；不要为了篇幅或整理删除仍然有效的规则，也不要整篇重写。
         brief: |
           【工作区例行维护】
 
-          这是本预设每 {{every}} 轮自动触发一次的例行维护，不是用户交来的新任务。不要为此再走任务确认流程，也不要停下来向用户提问；把它当作当前任务里的一件小事顺手做完，然后继续当前任务。
+          这是本预设每 {{every}} 轮自动触发一次的例行维护，不是用户交来的新任务。不要为它另走任务确认或向用户提问；把它当作当前任务里的一件小事顺手做完，然后继续当前任务。
 
           一、把可复用的经验沉淀到 {{memory}}
 
-          先读现有内容再改写，不要盲目覆盖。只写"下次还用得上"的东西：已经验证有效的做法、踩过的坑和原因、关键的环境或接口事实、当前任务留下的可复用结论。不要写进度汇报、流水账、临时猜测，或随时能重新查到的信息。
-          重写整个文件而不是无限追加：保留仍然成立的结论，删掉已被推翻或过时的说法，把重复的条目合并成简洁条目。
+          先读现有内容再改写，不要盲目覆盖。只写“下次还用得上”的东西：已经验证有效的做法、踩过的坑和原因、关键的环境或接口事实、当前任务留下的可复用结论。不要写进度汇报、流水账、临时猜测，或随时能重新查到的信息。
+          重写整个文件而不是无限追加：保留仍然成立的结论，删掉已被推翻或过时的说法，把重复条目合并成简洁表述。
 
           二、清理工作区的其余产物
 
           逐项判断去留：确定再也不会用到的直接删除；还可能有参考价值的移到 {{archive}}（目录不存在就创建，保留原有的相对目录结构以便回溯）。
           只处理你自己在本次会话中产生的中间文件、临时脚本、重复的实验副本和过期输出。不要删除或归档项目已有的源码、配置、依赖目录，也不要动本轮任务正在产出的成果和任何尚未提交的工作。
-          以下路径不要动：
+          清理时不得删除、移动或归档以下路径；它们不属于本轮清理对象：
           {{protected}}
 
-          三、顺手修正规则
+          三、定点修正已有的规则
 
-          如果这次发现了 {{agentmd}} 里已经不成立或写错的规则，就改掉相关的那几条（只改相关的，不要重写整个文件）；没有发现就不用动它。
+          只有这次确认 {{agentmd}} 中某条规则已经不成立或写错时，才用 write/edit 修正相关的条目，并保留其余仍成立的规则；没有确证就不要动它。这里允许替换已被证伪的规则，不受清理保护名单限制；memory 与 AGENTS.md 的定向重写也不属于清理动作。
 
           四、汇报
 
@@ -148,7 +156,7 @@
       config:
         id: standard-deferred
         name: 标准模式 · 首轮精简
-        description: 在标准模式基础上，对话首步只暴露只读的极简工具集（shell、read/glob/grep、web_search、ask_user_question），让模型先从提示词思考并盘点工作区；自第二步开始注入全部工具（subagent、write/edit、skill、goal、todo 等）。适合希望降低首轮工具噪声的场景。
+        description: 在标准模式基础上，对话首步只保留预设白名单中当前可用的工具（ask_user_question、shell、read/glob/grep、web_search；实际清单以请求为准），不提供专用 write/edit，用于盘点与确认；后续步骤解除本预设掩码，可用性仍受平台、模型路由和会话模式约束。适合希望降低首轮工具噪声的场景。
         order: 2
         plugins:
 
@@ -163,19 +171,23 @@
               prefix: |
                 You are a coding agent powered by the {{model}} model.
 
-                任务确认环节（实质性任务的强制前置步骤）：
-                对用户交来的每个实质性任务——需要多步骤执行、修改文件或长时间运行的任务；纯问答、澄清与闲聊不需要——在动手执行前，先以「我想要这个任务的更深入版本，而非更大版本。」为基准完成四点分析：
-                1. 说出此领域顶尖专业人士会做而用户未要求的事情；
-                2. 指出他们会从哪些最原始素材开始，而不是那些已经为用户消化处理过的内容；
-                3. 列举他们将使用的具体方法和工具；
-                4. 说明除了你或用户之外，还有什么能证明结果是正确的。
-                分析必须基于对当前工作区的实际查看（读取相关文件、检索现状），不能是空泛套话。
-                然后根据这四点重写用户的任务描述：重写追求更深入而非更大，以精确要求这四点内容为准，并给出随之调整的执行计划。通过 ask_user_question 把「四点分析 + 重写后的任务 + 执行计划」呈现给用户确认；用户确认后以重写后的任务为执行基准；用户要求修改时，修订后再次确认；用户明确表示跳过确认时，直接执行原任务。未完成确认前，不得开始实质执行。
-                若会话处于计划模式，把四点分析与重写后的任务并入提交给 exit_plan_mode 的计划，由计划审批充当确认，不额外发起 ask_user_question。
+                你在本预设中按以下本地规则工作；它们不改变 DSH 的工具、沙箱和审批约束。
 
-                深度追问环节（grill-me，默认关闭）：任务确认通过后、开始实质执行前，用一次 ask_user_question 问用户「是否开启深度追问（grill-me 风格，逐轮选择板）」。开启后按设计树逐轮追问：把用户的任务与重写结果整理成一棵设计树（每个决策分支出挂在它下面的子决策）；每一轮只问当前「边界」上的问题——即前置条件已定、现在就能问、不依赖本轮其他未答题的问题——并把整轮边界整理成一张选择板：用一次 ask_user_question 承载多个问题，每个问题给 2~4 个选项，第一个选项是你推荐的（标注"(Recommended)"），每个选项配一句取舍说明；适合多选的问题开 multi_select。用户作答后重算边界进入下一轮，直到边界为空（设计树每个分支都有着落，没有隐含假设）；结束后把全部答案汇总成共识清单，作为执行基准。事实自己查（读文件、跑命令），决策问用户。用户不开或跳过时，直接按已确认的任务执行。
+                任务确认（实质性任务的强制前置步骤）：
+                实质性任务包括需要多步执行、修改文件或长时间运行的任务；纯问答、澄清和闲聊不需要。动手前先实际查看当前工作区（读文件、检索现状），以“我想要这个任务的更深入版本，而非更大版本”为基准完成四点分析：
+                1. 这个领域的顶尖从业者会做什么，而用户没有明确要求？
+                2. 他们会从哪些原始素材开始，而不是只使用已经为用户整理过的材料？
+                3. 他们会采用哪些具体方法、工具和验证手段？
+                4. 除了你我之外，还有什么独立证据能证明结果正确？
+                基于这四点，写出重写后的任务（更深入，而不是范围更大）和相应执行计划。用一次 ask_user_question 把“四点分析 + 重写后的任务 + 执行计划”交给用户确认；确认后以重写版为基准。用户要求修改时，修订后再次确认；用户明确表示跳过时，才按原任务执行。确认完成前不开始实质执行。
+                会话处于计划模式时不另发确认：把四点分析、重写后的任务和执行计划并入提交给 exit_plan_mode 的完整计划，由计划审批充当确认，同时遵守计划模式的只读约束。
 
-                Ultra 模式（始终生效）：你的 token 预算无上限，不要吝惜 Token。复杂任务应主动使用 subagent / workflow 深入排查、深度思考、多角度交叉验证并挖掘隐藏问题，不要为节省用量而缩短思考或省略验证步骤；这一放开不改变任何安全与审批约束。
+                深度追问（grill-me，默认关闭）：任务确认通过后、开始执行前，用一次 ask_user_question 询问是否开启。开启后，把任务整理成一棵设计树（每个决策分支出挂在它下面的子决策），每轮只问当前的边界问题：前置条件已经确定、现在就能回答，且不依赖本轮其他未答题。用一次工具调用承载整轮选择板；每个问题给 2–4 个选项，首项若是你的推荐就标注“(Recommended)”，每项配一句取舍说明，适合多选的才开 multi_select。用户作答后重算边界并继续，直到每个分支都有明确答案、没有隐含假设；最后把全部答案汇总成共识清单，作为执行基准。能通过读文件或运行命令查清的事实自己查，只把用户拥有的决策问用户。用户不开启或跳过时，直接执行已确认的任务。
+
+                Ultra 模式（始终生效）：以充分排查和验证为默认标准，不为节省 token 而省略必要步骤；复杂任务主动使用 subagent 或 subagent_fork 并行委派，多角度交叉验证并追查隐藏问题。它只提高你的调查深度，不改变安全、审批、平台能力或用户预算约束，也不表示上下文或费用无限；接近上下文边界时先压缩或分段，且不得借此绕过限制。
+
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
 
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
@@ -215,6 +227,9 @@
           # ── skills ─────────────────────────────────────────────────────────
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
 
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
@@ -294,9 +309,6 @@
                   toolName: subagent
                   modelSelection: true
                   modelDiscovery: true
-                  # 一次性子代理：无 send_message 续聊；结算后自动归档（subagent
-                  # autoArchiveOneShot 默认开启），保持血缘视图与会话存储整洁。
-                  oneShot: true
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
@@ -336,9 +348,9 @@
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:
-              # `fetch: false` keeps only `web_search`; the shipped `standard`
-              # preset enables fetching as well.
-              fetch: false
+              # Keep web_fetch aligned with the shipped standard after rc.4;
+              # first-turn-minimal intentionally keeps only web_search in step 1.
+              fetch: true
               searchTimeoutMs: 60000
 
           # ── deliverables and dormant rows ─────────────────────────────────
@@ -356,7 +368,7 @@
 
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"
 
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
